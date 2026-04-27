@@ -1,5 +1,6 @@
 *.iso
 **/*.bin
+**/*.elf
 **/*.o
 *.o.o
 /.zig-cache/

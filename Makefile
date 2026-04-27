@@ -7,12 +7,12 @@ all: iso
 
 kernel:
  $(ASM) -f elf32 boot/multiboot.asm -o multiboot.o
- $(ZIG) build-obj kernel/main.zig -target x86-linux -O ReleaseSmall
- $(LD) -m i386pe -T linker.ld -o kernel.bin multiboot.o main.o
+ $(ZIG) build-obj kernel/main.zig -target x86-freestanding-none -O ReleaseSmall
+ $(LD) -m i386pe -T linker.ld -o kernel.elf multiboot.o main.o
 
 iso: kernel
  mkdir -p iso/boot/grub
- cp kernel.bin iso/boot/
+ cp kernel.elf iso/boot/
  cp boot/grub/grub.cfg iso/boot/grub/
  grub-mkrescue -o sappho.iso iso
 
