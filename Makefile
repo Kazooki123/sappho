@@ -8,7 +8,7 @@ all: iso
 kernel:
  $(ASM) -f elf32 boot/multiboot.asm -o multiboot.o
  $(ZIG) build-obj kernel/main.zig -target x86-freestanding-none -O ReleaseSmall
- $(LD) -m i386pe -T linker.ld -o kernel.elf multiboot.o main.o
+ $(LD) -m elf_i386 -T linker.ld -o kernel.elf multiboot.o main.o
 
 iso: kernel
  mkdir -p iso/boot/grub

@@ -1,6 +1,7 @@
 ; Sappho Kernel Bootloader!
 ; NASM syntax
 ; 16-bit real modeee
+; Not used it anymore, archived
 
 [org 0x7c00]
 [bits 16]
