@@ -24,7 +24,7 @@ idt.o: boot/idt.asm
 isr.o: boot/isr.asm
 	$(ASM) -f elf32 $< -o $@
 
-main.zig.o: kernel/main.zig
+main.o: kernel/main.zig
 	$(ZIG) build-obj $< -target x86-freestanding-none -O ReleaseSmall
 
 # --- Link ---
