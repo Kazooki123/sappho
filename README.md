@@ -1,10 +1,19 @@
-# Sappho Kernel (v0.1)
+# Sappho Kernel
 
-A Zig written Kernel with a bootloader (typically **assembly** ofc)
+Sappho is an **experimental** operating system (os) kernel written in Zig, with a low-level
+layer written in **Assembly** where it actually makes sense.
+
+Not a "framework", an abstraction, or "just use a library" BS.
+
+Actual memory layout. Boot process. Interrupts. Linking. Bare metal mistakes.
+Undefined behavior (ub). The fun parts also.
+
+This is currently an **early-stage** hobby project focused on understanding kernel architectures
+from the ground up while building something that's both education and real.
 
 > [!IMPORTANT]
-> This kernel is currently on development and ongoing changed,
-> This project is also in its' bootloader phase.
+> Right now, development is still heavily centered around the bootloader, drivers (io, screens, etc.), memory, and the shell.
+
 
 ## Setup
 
@@ -17,6 +26,14 @@ A Zig written Kernel with a bootloader (typically **assembly** ofc)
 - grub-common lib (comes with `grub-mkrescue` & `grub-file`)
 - ld (linker)
 - Qemu or VirtualBox (Qemu is recommended)
+
+0. Install
+
+```bash
+sudo apt install nasm make git grub-common xorriso qemu-system-x86 build-essential
+```
+
+Note: **For Zig, check their installation guides.**
 
 1. Build
 
@@ -32,9 +49,9 @@ A Zig written Kernel with a bootloader (typically **assembly** ofc)
 With **Qemu!**
 
 > [!NOTE]
-> I usually recommend using the `i386` architecture as this is an early development phase of the kernel, if you want to expand it though feel free to contribute!! Always welcome <3
+> For early development, `i386` architecture as this is an early development phase of the kernel, if you want to expand it though feel free to contribute!
 
-```
+```bash
   qemu-system-i386 -cdrom sappho.iso
 ```
 
@@ -51,4 +68,3 @@ this project, just make sure to read the **License first.**
 The Sappho Kernel is under the license of **aGPL 3** (Afferno General Public License 3)
 
 That's All! Made with love of course :3
-
