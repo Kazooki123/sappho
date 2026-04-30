@@ -30,7 +30,7 @@ var line_len: usize = 0;
 // =============================================================================
 fn drawPrompt() void {
     prints.setColor(.light_cyan, .black);
-    prints.print("> ");
+    prints.print("root > ");
     prints.setColor(.light_grey, .black);
 }
 
