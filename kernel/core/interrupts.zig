@@ -3,15 +3,17 @@
 // =============================================================================
 
 const prints = @import("prints.zig");
+const dbg    = @import("debug.zig");
 const panic  = @import("panic.zig");
 const io     = @import("../drivers/io.zig");
 
-// =============================================================================
+// ===========================================================
 // Register frame pushed by isr.asm stubs — must match exactly
-// =============================================================================
+// ===========================================================
 pub const Registers = extern struct {
-    ds:         u32,  // pushed manually in stub
-    edi:        u32,  // pusha — pushed in this order
+    // Pushed by stub (manual + pusha) — order matches stack layout exactly
+    ds:         u32,  // pushed last before call, so sits at top
+    edi:        u32,  // pusha pushes: edi, esi, ebp, esp, ebx, edx, ecx, eax
     esi:        u32,
     ebp:        u32,
     esp:        u32,
@@ -19,18 +21,20 @@ pub const Registers = extern struct {
     edx:        u32,
     ecx:        u32,
     eax:        u32,
-    int_no:     u32,  // pushed by stub
-    err_code:   u32,  // pushed by stub / CPU
-    eip:        u32,  // pushed by CPU on interrupt entry
+    // Pushed by stub macros
+    int_no:     u32,
+    err_code:    u32,
+    // Pushed by CPU on ring-0 interrupt entry (no ss/useresp — same ring)
+    eip:        u32,
     cs:         u32,
     eflags:     u32,
-    useresp:    u32,
-    ss:         u32,
+    // NOTE: ss and useresp are NOT pushed in ring-0 interrupts.
+    // Adding them here would misalign the entire struct.
 };
 
-// =============================================================================
+// ========================
 // IDT entry and descriptor
-// =============================================================================
+// ========================
 const IdtEntry = packed struct {
     offset_low:  u16,
     selector:    u16,
@@ -142,33 +146,33 @@ pub fn registerIrq(irq: u8, handler: IrqHandler) void {
 // Exception names for panic display
 // =================================
 const exception_names = [32][]const u8{
-    "Divide Error",                 // 0
-    "Debug",                        // 1
-    "Non-Maskable Interrupt",       // 2
-    "Breakpoint",                   // 3
-    "Overflow",                     // 4
-    "Bound Range Exceeded",         // 5
-    "Invalid Opcode",               // 6
-    "Device Not Available",         // 7
-    "Double Fault",                 // 8
-    "Coprocessor Segment Overrun",  // 9
-    "Invalid TSS",                  // 10
-    "Segment Not Present",          // 11
-    "Stack-Segment Fault",          // 12
-    "General Protection Fault",     // 13
-    "Page Fault",                   // 14
-    "Reserved",                     // 15
-    "x87 FP Exception",             // 16
-    "Alignment Check",              // 17
-    "Machine Check",                // 18
-    "SIMD FP Exception",            // 19
-    "Virtualization Exception",     // 20
-    "Control Protection",           // 21
+    "Divide Error",              // 0
+    "Debug",                     // 1
+    "Non-Maskable Interrupt",    // 2
+    "Breakpoint",                // 3
+    "Overflow",                  // 4
+    "Bound Range Exceeded",      // 5
+    "Invalid Opcode",            // 6
+    "Device Not Available",      // 7
+    "Double Fault",              // 8
+    "Coprocessor Segment Overrun", // 9
+    "Invalid TSS",               // 10
+    "Segment Not Present",       // 11
+    "Stack-Segment Fault",       // 12
+    "General Protection Fault",  // 13
+    "Page Fault",                // 14
+    "Reserved",                  // 15
+    "x87 FP Exception",          // 16
+    "Alignment Check",           // 17
+    "Machine Check",             // 18
+    "SIMD FP Exception",         // 19
+    "Virtualization Exception",  // 20
+    "Control Protection",        // 21
     "Reserved", "Reserved", "Reserved", "Reserved", "Reserved", "Reserved",
-    "Reserved",                     // 28
-    "VMM Exception",                // 29
-    "Security Exception",           // 30
-    "Reserved",                     // 31
+    "Reserved",                  // 28
+    "VMM Exception",             // 29
+    "Security Exception",        // 30
+    "Reserved",                  // 31
 };
 
 // ===============================================
@@ -176,6 +180,9 @@ const exception_names = [32][]const u8{
 // ===============================================
 export fn isr_common_handler(regs: *Registers) callconv(.c) void {
     const n = regs.int_no;
+    // Stamp exception number in top-right corner before anything else
+    dbg.checkpoint(@truncate(0xE0 | (n & 0x1F)));
+    dbg.hexAt(0, 50, regs.eip);   // show faulting EIP on row 0
     if (n < 32) {
         panic.kernelPanic(exception_names[n], regs);
     }

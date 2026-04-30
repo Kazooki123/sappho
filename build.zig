@@ -9,6 +9,7 @@
 
 const std = @import("std");
 
+
 pub fn build(b: *std.Build) void {
 
     // -------------------------------------------------------------------------
@@ -44,9 +45,11 @@ pub fn build(b: *std.Build) void {
 
     const zig_obj = b.addObject(.{
         .name             = "main",
-        .root_module = b.path("kernel/main.zig"),
-        .target           = target,
-        .optimize         = .ReleaseSmall,
+        .root_module      = b.createModule(.{
+            .root_source_file = b.path("kernel/main.zig"),
+            .target           = target,
+            .optimize         = .ReleaseSmall,
+        }),
     });
     zig_obj.root_module.red_zone    = false;  // required for interrupt handlers
     zig_obj.root_module.stack_check = false;  // no OS to handle stack overflow

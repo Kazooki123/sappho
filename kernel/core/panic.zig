@@ -3,6 +3,7 @@
 // =============================================================================
 
 const prints = @import("prints.zig");
+const serial   = @import("../drivers/serial.zig");
 const Registers = @import("interrupts.zig").Registers;
 
 // =============================================================================
@@ -46,8 +47,15 @@ fn printReg(name: []const u8, value: u32) void {
 }
 
 pub fn kernelPanic(reason: []const u8, regs: *const Registers) noreturn {
-    // Disable interrupts immediately
     asm volatile ("cli");
+
+    // Serial first — visible even on triple fault
+    serial.println("!!! KERNEL PANIC !!!");
+    serial.print("Exception: ");
+    serial.println(reason);
+    serial.print("EIP: "); serial.printHex(regs.eip); serial.println("");
+    serial.print("INT: "); serial.printDec(regs.int_no); serial.println("");
+    serial.print("ERR: "); serial.printHex(regs.err_code); serial.println("");
 
     panicHeader();
 
@@ -80,9 +88,15 @@ pub fn kernelPanic(reason: []const u8, regs: *const Registers) noreturn {
     }
 }
 
+// =============================================================================
 // Zig's panic hook — catches @panic() calls from anywhere in the kernel
+// =============================================================================
 pub fn zigPanic(msg: []const u8, _: ?*@import("std").builtin.StackTrace, _: ?usize) noreturn {
     asm volatile ("cli");
+
+    serial.println("!!! ZIG PANIC !!!");
+    serial.print("Reason: ");
+    serial.println(msg);
 
     prints.setColour(.white, .red);
     prints.clear();

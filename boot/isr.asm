@@ -17,27 +17,31 @@ extern irq_common_handler
 global isr_stub_table
 global irq_stub_table
 
+; ======
+; Macros
+; ======
 
-; Exception WITHOUT an error code — push dummy 0, then int number
+; Exception WITHOUT an error code — push dummy 0 dword, then int number dword
+; MUST be dword (dd) not byte — keeps stack 4-byte aligned for pusha + Registers struct
 %macro ISR_NOERR 1
 isr%1:
-    push byte 0       ; dummy error code
-    push byte %1      ; interrupt number
+    push dword 0      ; dummy error code (32-bit)
+    push dword %1     ; interrupt number (32-bit)
     jmp isr_common_stub
 %endmacro
 
-; Exception WITH an error code already on stack — just push int number
+; Exception WITH an error code already pushed by CPU (32-bit) — push int number
 %macro ISR_ERR 1
 isr%1:
-    push byte %1
+    push dword %1     ; interrupt number (32-bit)
     jmp isr_common_stub
 %endmacro
 
-; Hardware IRQ stub — push dummy 0 + IRQ number offset to 32+
+; Hardware IRQ stub — push dummy 0 + remapped IRQ number (both 32-bit)
 %macro IRQ 2
 irq%1:
-    push byte 0
-    push byte %2
+    push dword 0      ; dummy error code (32-bit)
+    push dword %2     ; interrupt number (32-bit)
     jmp irq_common_stub
 %endmacro
 
@@ -79,7 +83,9 @@ ISR_ERR   29   ; #VC  VMM Exception
 ISR_ERR   30   ; #SX  Security Exception
 ISR_NOERR 31   ;      Reserved
 
+; ======================================================
 ; Hardware IRQ stubs (remapped: IRQ0→INT32, IRQ15→INT47)
+; ======================================================
 
 IRQ  0, 32   ; PIT Timer
 IRQ  1, 33   ; PS/2 Keyboard
@@ -98,14 +104,18 @@ IRQ 13, 45   ; FPU / Coprocessor
 IRQ 14, 46   ; Primary ATA
 IRQ 15, 47   ; Secondary ATA
 
+; ====================================================================
+; Common stub — saves full register state, calls Zig handler, restores
+; ====================================================================
 
 section .text
 
 isr_common_stub:
     pusha               ; Push: edi, esi, ebp, esp, ebx, edx, ecx, eax
 
+    mov eax, 0          ; Clear upper bits before loading ds
     mov ax, ds
-    push eax            ; Save data segment
+    push eax            ; Save data segment as full dword
 
     mov ax, 0x10        ; Load kernel data segment (GDT offset 0x10)
     mov ds, ax
@@ -130,8 +140,9 @@ isr_common_stub:
 irq_common_stub:
     pusha
 
+    mov eax, 0
     mov ax, ds
-    push eax
+    push eax            ; Save data segment as full dword
 
     mov ax, 0x10
     mov ds, ax
@@ -153,6 +164,9 @@ irq_common_stub:
     add esp, 8
     iret
 
+; =====================================================
+; Stub pointer tables (used by Zig to populate the IDT)
+; =====================================================
 
 section .data
 

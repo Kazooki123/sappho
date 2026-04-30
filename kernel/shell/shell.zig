@@ -11,6 +11,8 @@
 // =============================================================================
 
 const prints  = @import("../core/prints.zig");
+// const serial  = @import("../drivers/serial.zig");
+const dbg     = @import("../core/debug.zig");
 const kb      = @import("../drivers/keyboards.zig");
 const memory  = @import("../mem/memory.zig");
 const screen  = @import("../drivers/screen.zig");
@@ -172,11 +174,15 @@ fn banner() void {
 // run — entry point, called from main.zig, never returns
 // =============================================================================
 pub fn run() noreturn {
+    dbg.checkpoint(0x08);   // CP:08 — shell run() entered
     banner();
-
+    dbg.checkpoint(0x09);   // CP:09 — banner drawn
+    drawPrompt();
+    dbg.checkpoint(0x0A);   // CP:0A — prompt drawn, about to hlt in readLine
     while (true) {
-        drawPrompt();
         const input = readLine();
+        dbg.checkpoint(0x0B); // CP:0B — got a line back from keyboard
         dispatch(input);
+        drawPrompt();
     }
 }
