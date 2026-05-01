@@ -4,11 +4,10 @@
 //   zig build          → assembles ASM, compiles Zig, links, builds sappho.iso
 //   zig build run      → build + launch in QEMU
 //   zig build debug    → build + launch with serial piped to stdio
-//   zig build clean    → remove all artifacts
+//   zig build clean    → remove all artefacts
 // =============================================================================
 
 const std = @import("std");
-
 
 pub fn build(b: *std.Build) void {
 
@@ -23,14 +22,12 @@ pub fn build(b: *std.Build) void {
 
     const asm_sources = [_][]const u8{
         "boot/multiboot.asm",
-        "boot/gdt.asm",
         "boot/idt.asm",
         "boot/isr.asm",
     };
-    // Object output names: multiboot.o, gdt.o, idt.o, isr.o
+    // Object output names: multiboot.o, idt.o, isr.o
     const obj_names = [_][]const u8{
         "multiboot.o",
-        "gdt.o",
         "idt.o",
         "isr.o",
     };
@@ -61,7 +58,6 @@ pub fn build(b: *std.Build) void {
         "-o",   "kernel.elf",
         // Object files — must match NASM output names + Zig object output
         "multiboot.o",
-        "gdt.o",
         "idt.o",
         "isr.o",
         "main.o",     // zig build-obj with name "main" produces main.o
@@ -105,7 +101,7 @@ pub fn build(b: *std.Build) void {
     debug_cmd.step.dependOn(&mkrescue.step);
     debug_step.dependOn(&debug_cmd.step);
 
-    const clean_step = b.step("clean", "Remove all build artifacts");
+    const clean_step = b.step("clean", "Remove all build artefacts");
     const clean_cmd  = b.addSystemCommand(&[_][]const u8{
         "sh", "-c",
         "rm -f kernel.elf sappho.iso multiboot.o gdt.o idt.o isr.o main.o && " ++

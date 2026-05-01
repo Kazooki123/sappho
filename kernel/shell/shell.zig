@@ -15,6 +15,7 @@ const prints  = @import("../core/prints.zig");
 const dbg     = @import("../core/debug.zig");
 const kb      = @import("../drivers/keyboards.zig");
 const memory  = @import("../mem/memory.zig");
+const vfs     = @import("../fs/vfs.zig");
 const screen  = @import("../drivers/screen.zig");
 const vga     = @import("../drivers/vga.zig");
 
@@ -96,14 +97,16 @@ fn splitFirst(input: []const u8) struct { cmd: []const u8, rest: []const u8 } {
 // Built-in command handlers
 // =============================================================================
 fn cmdHelp() void {
-    prints.setColor(.yellow, .black);
+    prints.setColour(.yellow, .black);
     prints.println("Sappho OS — available commands:");
-    prints.setColor(.light_grey, .black);
+    prints.setColour(.light_grey, .black);
     prints.println("  help    show this message");
     prints.println("  clear   clear the screen");
     prints.println("  echo    echo arguments to screen");
     prints.println("  mem     show heap memory statistics");
     prints.println("  halt    halt the CPU");
+    prints.println("  ls      list files on disk");
+    prints.println("  cat     print file contents  (cat HELLO   TXT)");
 }
 
 fn cmdClear() void {
@@ -131,6 +134,63 @@ fn cmdHalt() void {
     }
 }
 
+fn lsCallback(entry: *const vfs.DirEntry) void {
+    var name_buf: [16]u8 = undefined;
+    const len = vfs.formatName(entry, &name_buf);
+    prints.setColor(if (entry.kind == .dir) .light_cyan else .light_grey, .black);
+    prints.print(name_buf[0..len]);
+    if (entry.kind == .dir) {
+        prints.print("/");
+    } else {
+        // Pad and show size
+        var pad: usize = 14 -| len;
+        while (pad > 0) : (pad -= 1) prints.putChar(' ');
+        prints.printDec(entry.size);
+        prints.print(" B");
+    }
+    prints.putChar(' ');
+    prints.setColor(.light_grey, .black);
+}
+
+fn cmdLs() void {
+    if (!vfs.isMounted()) {
+        prints.setColor(.light_red, .black);
+        prints.println("No filesystem mounted.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    prints.setColor(.yellow, .black);
+    prints.println("Root directory:");
+    prints.setColor(.light_grey, .black);
+    _ = vfs.ls(lsCallback);
+}
+
+// File read buffer — 32KB max for cat
+var cat_buf: [32 * 1024]u8 = undefined;
+
+fn cmdCat(args: []const u8) void {
+    if (args.len < 11) {
+        prints.setColor(.light_red, .black);
+        prints.println("Usage: cat NAME    TXT  (11 chars, space-padded, no dot)");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    const handle = vfs.open(args[0..11]) orelse {
+        prints.setColor(.light_red, .black);
+        prints.println("File not found.");
+        prints.setColor(.light_grey, .black);
+        return;
+    };
+    defer vfs.close(handle);
+    const bytes = vfs.read(handle, &cat_buf, cat_buf.len);
+    if (bytes == 0) {
+        prints.println("(empty or unreadable)");
+        return;
+    }
+    prints.print(cat_buf[0..bytes]);
+    prints.putChar(' ');
+}
+
 fn cmdUnknown(cmd: []const u8) void {
     prints.setColor(.light_red, .black);
     prints.print("unknown command: ");
@@ -155,6 +215,8 @@ fn dispatch(input: []const u8) void {
     else if (strEql(cmd, "echo"))  cmdEcho(args)
     else if (strEql(cmd, "mem"))   cmdMem()
     else if (strEql(cmd, "halt"))  cmdHalt()
+    else if (strEql(cmd, "ls"))    cmdLs()
+    else if (strEql(cmd, "cat"))   cmdCat(args)
     else                           cmdUnknown(cmd);
 }
 

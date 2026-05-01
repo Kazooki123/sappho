@@ -4,16 +4,15 @@
 // =============================================================================
 
 const prints     = @import("core/prints.zig");
-const dbg        = @import("core/debug.zig");
 const interrupts = @import("core/interrupts.zig");
 const panic      = @import("core/panic.zig");
 const keyboard   = @import("drivers/keyboards.zig");
 const memory     = @import("mem/memory.zig");
 const shell      = @import("shell/shell.zig");
-// const serial     = @import("drivers/serial.zig");
+const dbg        = @import("core/debug.zig");
+const ata        = @import("drivers/ata.zig");
+const vfs        = @import("fs/vfs.zig");
 
-
-// Hook Zig's @panic into the kernel panic screen
 pub const panic_fn = panic.zigPanic;
 
 const MULTIBOOT_MAGIC: u32 = 0x2BADB002;
@@ -25,8 +24,17 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.clear();
     dbg.checkpoint(0x02);   // "CP:02" — VGA clear OK
 
+    // Show what was actually received before checking
+    dbg.hexAt(1, 0, mb_magic);   // row 1: actual magic received
+    dbg.hexAt(2, 0, mb_info);    // row 2: info ptr received
+
     if (mb_magic != MULTIBOOT_MAGIC) {
         prints.println("FATAL: Not booted by a multiboot loader!");
+        prints.print("Got magic: ");
+        prints.printHex(mb_magic);
+        prints.print("  Expected: ");
+        prints.printHex(MULTIBOOT_MAGIC);
+        prints.print("");
         while (true) asm volatile ("hlt");
     }
 
@@ -46,7 +54,7 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.println("OK");
     dbg.checkpoint(0x05);   // "CP:05" — keyboard OK
 
-    prints.print("  [*] Initialising memory allocator...   ");
+    prints.print("  [*] Initializing memory allocator...   ");
     memory.init();
     prints.println("OK");
     dbg.checkpoint(0x06);   // "CP:06" — memory OK
@@ -60,3 +68,4 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
 
     shell.run();
 }
+
