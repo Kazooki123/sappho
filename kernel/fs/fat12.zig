@@ -19,27 +19,36 @@
 const ata    = @import("../drivers/ata.zig");
 const memory = @import("../mem/memory.zig");
 const vfs    = @import("vfs.zig");
+const prints = @import("../core/prints.zig");
 
-// ============================================================
-// BPB — BIOS Parameter Block (first 62 bytes of boot sector)
-// packed so we can cast directly from a 512-byte sector buffer
-// ============================================================
-const BPB = packed struct {
-    jump:           [3]u8,      // 0x00  jmp short + nop
-    oem_name:       [8]u8,      // 0x03  OEM identifier
-    bytes_per_sec:  u16,        // 0x0B  almost always 512
-    sec_per_clus:   u8,         // 0x0D  sectors per cluster
-    reserved_secs:  u16,        // 0x0E  sectors before FAT (usually 1)
-    fat_count:      u8,         // 0x10  number of FATs (usually 2)
-    root_entry_cnt: u16,        // 0x11  max root directory entries
-    total_secs_16:  u16,        // 0x13  total sectors (0 = use total_secs_32)
-    media_type:     u8,         // 0x15  0xF0 = floppy, 0xF8 = HDD
-    secs_per_fat:   u16,        // 0x16  sectors per FAT copy
-    secs_per_track: u16,        // 0x18  sectors per track (CHS, unused)
-    head_count:     u16,        // 0x1A  number of heads (CHS, unused)
-    hidden_secs:    u32,        // 0x1C  hidden sectors before partition
-    total_secs_32:  u32,        // 0x20  total sectors if total_secs_16 == 0
-};
+// ========================================================================
+// BPB field readers — read directly from raw sector bytes by offset.
+// This avoids ALL packed struct / alignment / Zig casting issues and works
+// regardless of which mkfs.fat version wrote the boot sector.
+// Offsets are fixed by the FAT specification.
+// ========================================================================
+fn bpbU8(s: []const u8, off: usize) u8 {
+    return s[off];
+}
+fn bpbU16(s: []const u8, off: usize) u16 {
+    return @as(u16, s[off]) | (@as(u16, s[off + 1]) << 8);
+}
+fn bpbU32(s: []const u8, off: usize) u32 {
+    return @as(u32, s[off])
+        | (@as(u32, s[off + 1]) << 8)
+        | (@as(u32, s[off + 2]) << 16)
+        | (@as(u32, s[off + 3]) << 24);
+}
+
+// BPB offsets (FAT spec, identical for FAT12/16/32 up to 0x24)
+const BPB_BytsPerSec  = 0x0B;  // u16
+const BPB_SecPerClus  = 0x0D;  // u8
+const BPB_RsvdSecCnt  = 0x0E;  // u16 — reserved sectors (FAT starts here)
+const BPB_NumFATs     = 0x10;  // u8
+const BPB_RootEntCnt  = 0x11;  // u16
+const BPB_TotSec16    = 0x13;  // u16
+const BPB_FATSz16     = 0x16;  // u16 — sectors per FAT
+const BPB_TotSec32    = 0x20;  // u32
 
 // ==================================
 // Directory entry — exactly 32 bytes
@@ -86,22 +95,46 @@ pub fn init() bool {
 
     if (!ata.readSector(0, &boot_sector)) return false;
 
-    // Cast first bytes to BPB
-    const bpb: *const BPB = @ptrCast(&boot_sector);
+    const s = boot_sector[0..];
 
-    // Validate — bytes_per_sec must be 512 for our driver
-    if (bpb.bytes_per_sec != 512) return false;
-    if (bpb.fat_count == 0)       return false;
+    // Read BPB fields directly from raw bytes — no struct casting
+    const bytes_per_sec  = bpbU16(s, BPB_BytsPerSec);
+    const fat_count      = bpbU8 (s, BPB_NumFATs);
+    const secs_per_fat   = bpbU16(s, BPB_FATSz16);
+    const root_entry_cnt = bpbU16(s, BPB_RootEntCnt);
+    const reserved_secs  = bpbU16(s, BPB_RsvdSecCnt);
+
+    // Dump BPB values so we can see exactly what was read
+    prints.print("    [fat12] bytes_per_sec=");  prints.printDec(bytes_per_sec);
+    prints.print(" fat_count=");                  prints.printDec(fat_count);
+    prints.print(" secs_per_fat=");               prints.printDec(secs_per_fat);
+    prints.print(" root_entry_cnt=");             prints.printDec(root_entry_cnt);
+    prints.print(" reserved_secs=");              prints.printDec(reserved_secs);
+    prints.print(" ");
+
+    // Validate
+    if (bytes_per_sec != 512) {
+        prints.println("    [fat12] FAIL: bytes_per_sec != 512");
+        return false;
+    }
+    if (fat_count == 0) {
+        prints.println("    [fat12] FAIL: fat_count == 0");
+        return false;
+    }
+    if (secs_per_fat == 0) {
+        prints.println("    [fat12] FAIL: secs_per_fat == 0");
+        return false;
+    }
 
     // Compute layout
-    sec_per_clus = bpb.sec_per_clus;
-    fat_start    = bpb.reserved_secs;
-    root_start   = fat_start + (@as(u32, bpb.fat_count) * @as(u32, bpb.secs_per_fat));
-    root_sectors = ((@as(u32, bpb.root_entry_cnt) * 32) + 511) / 512;
+    sec_per_clus = bpbU8(s, BPB_SecPerClus);
+    fat_start    = reserved_secs;
+    root_start   = fat_start + (@as(u32, fat_count) * @as(u32, secs_per_fat));
+    root_sectors = ((@as(u32, root_entry_cnt) * 32) + 511) / 512;
     data_start   = root_start + root_sectors;
 
     // Cache the first FAT copy
-    const fat_secs = @min(bpb.secs_per_fat, MAX_FAT_SECTORS);
+    const fat_secs = @min(@as(usize, secs_per_fat), MAX_FAT_SECTORS);
     for (0..fat_secs) |i| {
         var sec_buf: [ata.SECTOR_SIZE]u8 = undefined;
         if (!ata.readSector(fat_start + @as(u32, @intCast(i)), &sec_buf)) return false;

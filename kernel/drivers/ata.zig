@@ -59,7 +59,7 @@ inline fn status() u8 {
     return io.inb(REG_STATUS);
 }
 
-/// Waste ~100 nanoseconds by reading the alternate status register 4 times.
+/// Waste ~100ns by reading the alternate status register 4 times.
 /// Required after sending a command to let the drive set BSY.
 inline fn ioDelay() void {
     _ = io.inb(ATA_PRIMARY_CTRL);
@@ -95,36 +95,39 @@ fn waitDRQ() bool {
 // ==========
 
 /// Detect whether the primary master ATA drive exists.
-/// Returns true if a drive responds to IDENTIFY.
+/// Strategy: try IDENTIFY first, fall back to just reading sector 0.
+/// QEMU is quirky — some versions fail IDENTIFY but read fine.
 pub fn detect() bool {
-    // Select master drive
+    // Select primary master (LBA mode)
     io.outb(REG_DRIVE_HEAD, DRIVE_MASTER);
     ioDelay();
 
-    // Send IDENTIFY
+    // If status register is 0xFF, no drive on this bus at all
+    if (status() == 0xFF) return false;
+
+    // Try IDENTIFY
     io.outb(REG_COMMAND, CMD_IDENTIFY);
     ioDelay();
 
-    // If status is 0 immediately, no drive present
-    if (status() == 0) return false;
-
-    // Wait for BSY to clear
-    if (!waitReady()) return false;
-
-    // Check for ATAPI signature (not a plain ATA drive)
-    const mid  = io.inb(REG_LBA_MID);
-    const high = io.inb(REG_LBA_HIGH);
-    if (mid != 0 or high != 0) return false; // ATAPI/SATA, not plain ATA
-
-    // Wait for DRQ — drive is ready to send identify data
-    if (!waitDRQ()) return false;
-
-    // Drain the 256-word identify buffer (we don't need it, just clear DRQ)
-    for (0..256) |_| {
-        _ = io.inw(REG_DATA);
+    const s = status();
+    if (s != 0) {
+        // Something responded — wait for BSY to clear
+        if (waitReady()) {
+            // Drain identify data if DRQ is set (don't check mid/high —
+            // QEMU sometimes returns non-zero there for valid ATA drives)
+            if ((status() & STATUS_DRQ) != 0) {
+                for (0..256) |_| _ = io.inw(REG_DATA);
+            }
+            // Confirm with an actual sector read
+            var probe: [SECTOR_SIZE]u8 = undefined;
+            return readSector(0, &probe);
+        }
     }
 
-    return true;
+    // IDENTIFY failed — try a raw sector 0 read as last resort
+    // If we can read sector 0 we have a working disk
+    var probe: [SECTOR_SIZE]u8 = undefined;
+    return readSector(0, &probe);
 }
 
 /// Read `count` sectors starting at LBA `lba` into `buf`.

@@ -99,9 +99,9 @@ pub fn init() void {
     bump_ptr = heap_end; // bump allocator starts at end (unused for now)
 }
 
-// =============================================================================
+// ======================================================
 // Bump allocator — fast, permanent allocations (no free)
-// =============================================================================
+// ======================================================
 pub fn bumpAlloc(size: usize) ?[*]u8 {
     const aligned_size = alignUp(size, ALIGN);
     if (bump_ptr + aligned_size > heap_end) return null;
@@ -110,9 +110,9 @@ pub fn bumpAlloc(size: usize) ?[*]u8 {
     return @ptrFromInt(ptr);
 }
 
-// =============================================================================
+// =================================
 // kmalloc — general heap allocation
-// =============================================================================
+// =================================
 pub fn kmalloc(size: usize) ?[*]u8 {
     if (size == 0) return null;
     const needed = alignUp(size, ALIGN);
@@ -145,9 +145,9 @@ pub fn kmalloc(size: usize) ?[*]u8 {
     return null;  // out of memory
 }
 
-// =============================================================================
+// =====================================================================
 // kfree — return memory to the free list, coalesce adjacent free blocks
-// =============================================================================
+// =====================================================================
 pub fn kfree(ptr: [*]u8) void {
     if (@intFromPtr(ptr) == 0) return;
 
@@ -180,9 +180,9 @@ fn coalesce() void {
     }
 }
 
-// =============================================================================
+// ==================================================
 // Stats — useful to call from shell's "mem" command
-// =============================================================================
+// ==================================================
 pub const MemStats = struct {
     heap_base:       usize,
     heap_size:       usize,

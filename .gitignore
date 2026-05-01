@@ -3,6 +3,8 @@
 **/*.elf
 **/*.o
 *.o.o
+*.txt
+*.img
 /.zig-cache/
 /iso/
 /dump/

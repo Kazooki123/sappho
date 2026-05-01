@@ -11,34 +11,43 @@
 // =============================================================================
 
 const prints  = @import("../core/prints.zig");
-// const serial  = @import("../drivers/serial.zig");
 const dbg     = @import("../core/debug.zig");
+const vfs     = @import("../fs/vfs.zig");
+const user    = @import("../user.zig");
 const kb      = @import("../drivers/keyboards.zig");
 const memory  = @import("../mem/memory.zig");
-const vfs     = @import("../fs/vfs.zig");
 const screen  = @import("../drivers/screen.zig");
 const vga     = @import("../drivers/vga.zig");
 
-// =============================================================================
+// ===========
 // Line buffer
-// =============================================================================
+// ===========
 const MAX_LINE = 256;
 var line_buf: [MAX_LINE]u8 = undefined;
 var line_len: usize = 0;
 
-// =============================================================================
+// ======
 // Prompt
-// =============================================================================
+// ======
 fn drawPrompt() void {
-    prints.setColor(.light_cyan, .black);
-    prints.print("root > ");
+    prints.setColor(.light_green, .black);
+    prints.print(user.currentUsername());
+    prints.setColor(.light_grey, .black);
+    prints.print("@sappho");
+    if (user.isRoot()) {
+        prints.setColor(.light_red, .black);
+        prints.print("# ");
+    } else {
+        prints.setColor(.light_cyan, .black);
+        prints.print("> ");
+    }
     prints.setColor(.light_grey, .black);
 }
 
-// =============================================================================
+// ==========================================
 // Read one line from keyboard into line_buf
 // Handles: printable chars, backspace, Enter
-// =============================================================================
+// ==========================================
 fn readLine() []const u8 {
     line_len = 0;
 
@@ -53,26 +62,26 @@ fn readLine() []const u8 {
             0x08 => { // Backspace
                 if (line_len > 0) {
                     line_len -= 1;
-                    prints.putChar(0x08); // move cursor back + erase
+                    prints.putChar(0x08);
                 }
             },
-            0x20...0x7E => { // Printable ASCII
+            0x20...0x7E => {
                 if (line_len < MAX_LINE - 1) {
                     line_buf[line_len] = c;
                     line_len += 1;
                     prints.putChar(c);
                 }
             },
-            else => {}, // ignore control chars we don't handle
+            else => {},
         }
     }
 
     return line_buf[0..line_len];
 }
 
-// =============================================================================
+// =======================================
 // String helpers (no std in freestanding)
-// =============================================================================
+// =======================================
 fn strEql(a: []const u8, b: []const u8) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| if (x != y) return false;
@@ -82,24 +91,24 @@ fn strEql(a: []const u8, b: []const u8) bool {
 /// Returns the first word and the remainder (trimmed of leading spaces)
 fn splitFirst(input: []const u8) struct { cmd: []const u8, rest: []const u8 } {
     var i: usize = 0;
-    // Skip leading spaces
+
     while (i < input.len and input[i] == ' ') i += 1;
     const start = i;
-    // Scan to end of first word
+
     while (i < input.len and input[i] != ' ') i += 1;
     const cmd = input[start..i];
-    // Skip spaces between command and args
+
     while (i < input.len and input[i] == ' ') i += 1;
     return .{ .cmd = cmd, .rest = input[i..] };
 }
 
-// =============================================================================
+// =========================
 // Built-in command handlers
-// =============================================================================
+// =========================
 fn cmdHelp() void {
-    prints.setColour(.yellow, .black);
+    prints.setColor(.yellow, .black);
     prints.println("Sappho OS — available commands:");
-    prints.setColour(.light_grey, .black);
+    prints.setColor(.light_grey, .black);
     prints.println("  help    show this message");
     prints.println("  clear   clear the screen");
     prints.println("  echo    echo arguments to screen");
@@ -107,6 +116,8 @@ fn cmdHelp() void {
     prints.println("  halt    halt the CPU");
     prints.println("  ls      list files on disk");
     prints.println("  cat     print file contents  (cat HELLO   TXT)");
+    prints.println("  whoami  show current user");
+    prints.println("  logout  log out and return to login prompt");
 }
 
 fn cmdClear() void {
@@ -126,12 +137,38 @@ fn cmdMem() void {
 }
 
 fn cmdHalt() void {
+    if (!user.hasPermission(user.Perm.ROOT)) {
+        prints.setColor(.light_red, .black);
+        prints.println("Permission denied. Only root can halt.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
     prints.setColor(.light_red, .black);
     prints.println("Halting CPU. Goodbye.");
     while (true) {
         asm volatile ("cli");
         asm volatile ("hlt");
     }
+}
+
+fn cmdWhoami() void {
+    prints.setColor(.light_green, .black);
+    prints.print(user.currentUsername());
+    prints.setColor(.light_grey, .black);
+    if (user.isRoot()) {
+        prints.println(" (root)");
+    } else {
+        prints.println("");
+    }
+}
+
+fn cmdLogout() void {
+    prints.setColor(.yellow, .black);
+    prints.println("Logging out...");
+    prints.setColor(.light_grey, .black);
+    user.logout();
+    
+    user.loginPrompt();
 }
 
 fn lsCallback(entry: *const vfs.DirEntry) void {
@@ -171,7 +208,7 @@ var cat_buf: [32 * 1024]u8 = undefined;
 fn cmdCat(args: []const u8) void {
     if (args.len < 11) {
         prints.setColor(.light_red, .black);
-        prints.println("Usage: cat NAME    TXT  (11 chars, space-padded, no dot)");
+        prints.println("Usage: cat NAME    EXT  (11 chars, space-padded, no dot)");
         prints.setColor(.light_grey, .black);
         return;
     }
@@ -199,9 +236,9 @@ fn cmdUnknown(cmd: []const u8) void {
     prints.println("type 'help' for a list of commands.");
 }
 
-// =============================================================================
+// ========
 // Dispatch
-// =============================================================================
+// ========
 fn dispatch(input: []const u8) void {
     // Ignore blank lines
     if (input.len == 0) return;
@@ -216,13 +253,15 @@ fn dispatch(input: []const u8) void {
     else if (strEql(cmd, "mem"))   cmdMem()
     else if (strEql(cmd, "halt"))  cmdHalt()
     else if (strEql(cmd, "ls"))    cmdLs()
-    else if (strEql(cmd, "cat"))   cmdCat(args)
+    else if (strEql(cmd, "cat"))    cmdCat(args)
+    else if (strEql(cmd, "whoami")) cmdWhoami()
+    else if (strEql(cmd, "logout")) cmdLogout()
     else                           cmdUnknown(cmd);
 }
 
-// =============================================================================
+// ============
 // Shell banner
-// =============================================================================
+// ============
 fn banner() void {
     prints.setColor(.light_mag, .black);
     prints.println("================================================================================");
@@ -232,9 +271,9 @@ fn banner() void {
     prints.print("\n");
 }
 
-// =============================================================================
+// ======================================================
 // run — entry point, called from main.zig, never returns
-// =============================================================================
+// ======================================================
 pub fn run() noreturn {
     dbg.checkpoint(0x08);   // CP:08 — shell run() entered
     banner();

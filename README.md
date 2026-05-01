@@ -55,7 +55,7 @@ With **Qemu!**
   qemu-system-i386 -cdrom sappho.iso
 ```
 
-**Note that this README may or will changed as the projects grows.**
+Note that this README may or will changed as the projects grows. **Check the [MANUAL](MANUAL.md) also for more details**.
 
 ## Contribution
 

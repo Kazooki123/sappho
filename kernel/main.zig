@@ -10,8 +10,10 @@ const keyboard   = @import("drivers/keyboards.zig");
 const memory     = @import("mem/memory.zig");
 const shell      = @import("shell/shell.zig");
 const dbg        = @import("core/debug.zig");
+const user       = @import("user.zig");
 const ata        = @import("drivers/ata.zig");
 const vfs        = @import("fs/vfs.zig");
+const fat12      = @import("fs/fat12.zig");
 
 pub const panic_fn = panic.zigPanic;
 
@@ -24,7 +26,7 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.clear();
     dbg.checkpoint(0x02);   // "CP:02" — VGA clear OK
 
-    // Show what was actually received before checking
+    // Show what we actually received before checking
     dbg.hexAt(1, 0, mb_magic);   // row 1: actual magic received
     dbg.hexAt(2, 0, mb_info);    // row 2: info ptr received
 
@@ -36,6 +38,7 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
         prints.printHex(MULTIBOOT_MAGIC);
         prints.print("");
         while (true) asm volatile ("hlt");
+        panic_fn();
     }
 
     prints.println("Sappho OS - booting...");
@@ -54,18 +57,42 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.println("OK");
     dbg.checkpoint(0x05);   // "CP:05" — keyboard OK
 
-    prints.print("  [*] Initializing memory allocator...   ");
+    prints.print("  [*] Initializing memory allocator...    ");
     memory.init();
     prints.println("OK");
     dbg.checkpoint(0x06);   // "CP:06" — memory OK
+    
+    prints.print("  [*] Detecting ATA Disk...               ");
+    const disk_ok = ata.detect();
+    if (disk_ok) {
+        prints.println("OK");
+        prints.print("  [*] Mounting FAT12...\n");
+        if (fat12.init()) {
+            vfs.setMounted(true);
+            prints.print("  [*] FAT12 Mounted OK");
+        } else {
+            prints.setColor(.yellow, .black);
+            prints.print("  [*] FAT12 Mount failed! (see diagnostics above)");
+            prints.setColor(.light_grey, .black);
+        }
+    } else {
+        prints.setColor(.yellow, .black);
+        prints.println("Not found.. (ls/cat unavailable)");
+        prints.setColor(.light_grey, .black);
+    }
 
+    prints.print("  [*] Initializing user table...         ");
+    user.init();
+    prints.println("OK");
+    
     prints.println("");
     prints.setColor(.light_green, .black);
-    prints.println("System ready. Type 'help' for commands.");
+    prints.println("Boot Complete.");
     prints.setColor(.light_grey, .black);
     prints.println("================================================================================");
     dbg.checkpoint(0x07);   // "CP:07" — about to enter shell
 
     shell.run();
+    user.login();
+    user.loginPrompt();
 }
-

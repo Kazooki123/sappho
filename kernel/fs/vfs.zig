@@ -61,6 +61,10 @@ pub fn isMounted() bool {
     return mounted;
 }
 
+pub fn setMounted(val: bool) void {
+    mounted = val;
+}
+
 // =================
 // Directory listing
 // =================
