@@ -63,36 +63,38 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     dbg.checkpoint(0x06);   // "CP:06" — memory OK
     
     prints.print("  [*] Detecting ATA Disk...               ");
-    const disk_ok = ata.detect();
-    if (disk_ok) {
+    if (ata.detect()) {
         prints.println("OK");
-        prints.print("  [*] Mounting FAT12...\n");
+        dbg.checkpoint(0x07);
+        
+        prints.print("  [*] Mounting FAT12 volume...        ");
         if (fat12.init()) {
             vfs.setMounted(true);
-            prints.print("  [*] FAT12 Mounted OK");
+            prints.println("OK");
         } else {
             prints.setColor(.yellow, .black);
-            prints.print("  [*] FAT12 Mount failed! (see diagnostics above)");
+            prints.println("FAILED (No FAT12 Volume)");
             prints.setColor(.light_grey, .black);
         }
     } else {
         prints.setColor(.yellow, .black);
-        prints.println("Not found.. (ls/cat unavailable)");
+        prints.println("NOT FOUND (ls/cat unavailable)");
         prints.setColor(.light_grey, .black);
     }
+    dbg.checkpoint(0x08);
 
     prints.print("  [*] Initializing user table...         ");
     user.init();
     prints.println("OK");
+    dbg.checkpoint(0x09);
     
     prints.println("");
     prints.setColor(.light_green, .black);
     prints.println("Boot Complete.");
     prints.setColor(.light_grey, .black);
     prints.println("================================================================================");
-    dbg.checkpoint(0x07);   // "CP:07" — about to enter shell
+    dbg.checkpoint(0x0A);   // "CP:07" — about to enter shell
 
-    shell.run();
-    user.login();
     user.loginPrompt();
+    shell.run();
 }

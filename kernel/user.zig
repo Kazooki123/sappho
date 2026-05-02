@@ -31,7 +31,7 @@ pub const Perm = struct {
 // ===========
 pub const User = struct {
     username:  [32]u8,
-    pass_hash: u32,     // djb2 hash of password
+    pass_hash: u32,
     perms:     u8,
     active:    bool,
 };

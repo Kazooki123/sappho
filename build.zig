@@ -11,9 +11,9 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
 
-    // -------------------------------------------------------------------------
-    // Target: bare-metal i386, freestanding, no libc
-    // -------------------------------------------------------------------------
+    // -------------------------------------
+    // Target: bare-metal i386, freestanding
+    // -------------------------------------
     const target = b.resolveTargetQuery(.{
         .cpu_arch = .x86,
         .os_tag   = .freestanding,
