@@ -1,5 +1,5 @@
 ; =============================================================================
-; boot/gdt.asm — Global Descriptor Table (i386, flat memory model)
+; kernel/arch/x86/gdt.asm — Global Descriptor Table (i386, flat memory model)
 ; =============================================================================
 ; Sets up a minimal flat GDT:
 ;   0x00 — Null descriptor      (required by CPU)

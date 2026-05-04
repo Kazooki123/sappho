@@ -1,0 +1,16 @@
+SRC := $(wildcard libc/impl/*.zig)
+
+OBJS := $(patsubst libc/impl/%.zig, obj/%.o, $(SRC))
+
+.PHONY: libc clean
+
+libc: $(OBJS)
+    zig build-lib -fstrip -O ReleaseSafe -target x86-freestanding-none --name c $(OBJS)
+
+obj/%.o: libc/impl/%.zig
+    @mkdir -p obj
+    zig build-obj -fstrip -O ReleaseSafe -target x86-freestanding-none -femit-bin=$@ $<
+    @rm $@.o
+    
+clean:
+    rm -rf obj

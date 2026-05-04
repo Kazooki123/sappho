@@ -1,5 +1,5 @@
 ; =============================================================================
-; boot/isr.asm — ISR & IRQ stubs (i386)
+; kernel/arch/x86/isr.asm — ISR & IRQ stubs (i386)
 ; =============================================================================
 ; Each CPU exception (INT 0–31) and hardware IRQ (remapped to INT 32–47)
 ; needs a tiny assembly stub that:

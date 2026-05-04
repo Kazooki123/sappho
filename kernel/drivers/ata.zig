@@ -2,9 +2,9 @@
 // kernel/drivers/ata.zig — ATA PIO Mode Disk Driver (i386)
 // =============================================================================
 // ATA PIO (Programmed I/O) is the simplest way to read from a disk.
-// No DMA, no IRQs needed — just poll the status register and read
+// No DMA, no IRQs needed — we just poll the status register and read
 // data directly from I/O ports. Slow, but dead simple and perfect for
-// a legacy-style kernel reading a small FAT12 volume.
+// a legacy kernel reading a small FAT12 volume.
 //
 // Layout (Primary ATA bus):
 //   I/O base: 0x1F0   Control: 0x3F6
@@ -17,7 +17,9 @@
 
 const io = @import("io.zig");
 
+// ==============================
 // ATA I/O port map (Primary bus)
+// ==============================
 const ATA_PRIMARY_BASE    = 0x1F0;
 const ATA_PRIMARY_CTRL    = 0x3F6;
 
@@ -172,4 +174,47 @@ pub fn readSectors(lba: u32, count: u8, buf: [*]u8) bool {
 /// Convenience: read exactly one sector into a 512-byte buffer
 pub fn readSector(lba: u32, buf: *[SECTOR_SIZE]u8) bool {
     return readSectors(lba, 1, buf);
+}
+
+// =========
+// Write API
+// =========
+
+const CMD_WRITE_SECTORS = 0x30;
+
+
+pub fn writeSectors(lba: u32, count: u8, buf: [*]const u8) bool {
+    if (count == 0) return true;
+    if (!waitReady()) return false;
+
+    io.outb(REG_DRIVE_HEAD,   DRIVE_MASTER | @as(u8, @truncate((lba >> 24) & 0x0F)));
+    io.outb(REG_SECTOR_COUNT, count);
+    io.outb(REG_LBA_LOW,      @truncate(lba & 0xFF));
+    io.outb(REG_LBA_MID,      @truncate((lba >> 8)  & 0xFF));
+    io.outb(REG_LBA_HIGH,     @truncate((lba >> 16) & 0xFF));
+    io.outb(REG_COMMAND,      CMD_WRITE_SECTORS);
+
+    var sector: usize = 0;
+    while (sector < count) : (sector += 1) {
+        ioDelay();
+        if (!waitDRQ()) return false;
+
+        const base = sector * SECTOR_SIZE;
+        var word: usize = 0;
+        while (word < 256) : (word += 1) {
+            const lo: u16 = buf[base + word * 2];
+            const hi: u16 = buf[base + word * 2 + 1];
+            io.outw(REG_DATA, lo | (hi << 8));
+        }
+    }
+
+    // Flush write cache — commit to disk
+    io.outb(REG_COMMAND, 0xE7);
+    if (!waitReady()) return false;
+
+    return true;
+}
+
+pub fn writeSector(lba: u32, buf: *const [SECTOR_SIZE]u8) bool {
+    return writeSectors(lba, 1, buf);
 }

@@ -1,5 +1,5 @@
 ; =============================================================================
-; boot/idt.asm — Interrupt Descriptor Table loader (i386)
+; kernel/arch/x86/idt.asm — Interrupt Descriptor Table loader (i386)
 ; =============================================================================
 ; This file only contains the low-level IDT register load (lidt).
 ; The actual IDT entries (256 gates) are built in Zig (interrupts.zig)

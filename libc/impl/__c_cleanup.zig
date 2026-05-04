@@ -1,0 +1,1 @@
+export fn __c_cleanup() callconv(.c) void {}

@@ -14,11 +14,12 @@
 // =============================================================================
 
 const fat12 = @import("fat12.zig");
+const fat32 = @import("fat32.zig");
 const prints = @import("../core/prints.zig");
 
-// ============
+// =============================================================================
 // Public types
-// ============
+// =============================================================================
 
 pub const FileType = enum { file, dir };
 
@@ -45,13 +46,23 @@ var handles: [MAX_HANDLES]FileHandle = [_]FileHandle{
 // ===========
 // Mount state
 // ===========
-var mounted = false;
+pub const FsType = enum { none, fat12, fat32 };
+var mounted:    bool   = false;
+var active_fs:  FsType = .none;
 
-/// Mount the primary ATA disk as FAT12.
-/// Call once from main.zig after ATA is confirmed present.
+pub fn setMounted(val: bool) void { mounted = val; }
+pub fn activeFs() FsType { return active_fs; }
+
+/// Mount the primary ATA disk — tries FAT32 first, falls back to FAT12.
 pub fn mount() bool {
+    if (fat32.init()) {
+        mounted   = true;
+        active_fs = .fat32;
+        return true;
+    }
     if (fat12.init()) {
-        mounted = true;
+        mounted   = true;
+        active_fs = .fat12;
         return true;
     }
     return false;
@@ -59,10 +70,6 @@ pub fn mount() bool {
 
 pub fn isMounted() bool {
     return mounted;
-}
-
-pub fn setMounted(val: bool) void {
-    mounted = val;
 }
 
 // =================
@@ -73,7 +80,11 @@ pub fn setMounted(val: bool) void {
 /// callback receives a *const DirEntry — copy what you need.
 pub fn ls(callback: *const fn (entry: *const DirEntry) void) bool {
     if (!mounted) return false;
-    return fat12.listRoot(callback);
+    return switch (active_fs) {
+        .fat32 => fat32.listRoot(callback),
+        .fat12 => fat12.listRoot(callback),
+        .none  => false,
+    };
 }
 
 // ========================
@@ -87,7 +98,12 @@ pub fn open(name: []const u8) ?usize {
     if (!mounted) return null;
 
     var entry: DirEntry = undefined;
-    if (!fat12.findFile(name, &entry)) return null;
+    const found = switch (active_fs) {
+        .fat32 => fat32.findFile(name, &entry),
+        .fat12 => fat12.findFile(name, &entry),
+        .none  => false,
+    };
+    if (!found) return null;
     if (entry.kind != .file) return null;
 
     // Find a free handle slot

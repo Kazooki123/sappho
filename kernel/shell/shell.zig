@@ -13,11 +13,14 @@
 const prints  = @import("../core/prints.zig");
 const dbg     = @import("../core/debug.zig");
 const vfs     = @import("../fs/vfs.zig");
+const rootfs  = @import("../fs/rootfs.zig");
+const fat_write = @import("../fs/write.zig");
 const user    = @import("../user.zig");
 const kb      = @import("../drivers/keyboards.zig");
 const memory  = @import("../mem/memory.zig");
 const screen  = @import("../drivers/screen.zig");
 const vga     = @import("../drivers/vga.zig");
+const speaker    = @import("../drivers/speakers.zig");
 
 // ===========
 // Line buffer
@@ -59,7 +62,7 @@ fn readLine() []const u8 {
                 prints.putChar('\n');
                 break;
             },
-            0x08 => { // Backspace
+            0x08 => {
                 if (line_len > 0) {
                     line_len -= 1;
                     prints.putChar(0x08);
@@ -114,7 +117,11 @@ fn cmdHelp() void {
     prints.println("  echo    echo arguments to screen");
     prints.println("  mem     show heap memory statistics");
     prints.println("  halt    halt the CPU");
-    prints.println("  ls      list files on disk");
+    prints.println("  ls      list root directories");
+    prints.println("  ls <dir>  list a subdirectory (e.g. ls bloom/)");
+    prints.println("  touch   create an empty file");
+    prints.println("  rm      remove a file (requires user perms)");
+    prints.println("  mkdir   create a directory (requires user perms)");
     prints.println("  cat     print file contents  (cat HELLO   TXT)");
     prints.println("  whoami  show current user");
     prints.println("  logout  log out and return to login prompt");
@@ -189,17 +196,28 @@ fn lsCallback(entry: *const vfs.DirEntry) void {
     prints.setColor(.light_grey, .black);
 }
 
-fn cmdLs() void {
-    if (!vfs.isMounted()) {
-        prints.setColor(.light_red, .black);
-        prints.println("No filesystem mounted.");
-        prints.setColor(.light_grey, .black);
+fn cmdLs(args: []const u8) void {
+    if (args.len == 0) {
+        rootfs.lsRoot();
+
+        // If disk is mounted also show FAT12 root files
+        if (vfs.isMounted()) {
+            prints.setColor(.yellow, .black);
+            prints.println("disk:");
+            prints.setColor(.light_grey, .black);
+            _ = vfs.ls(lsCallback);
+        }
         return;
     }
-    prints.setColor(.yellow, .black);
-    prints.println("Root directory:");
-    prints.setColor(.light_grey, .black);
-    _ = vfs.ls(lsCallback);
+
+    const target = if (args[args.len - 1] == '/') args[0..args.len - 1] else args;
+    if (!rootfs.lsDir(target)) {
+        prints.setColor(.light_red, .black);
+        prints.print("ls: ");
+        prints.print(target);
+        prints.println(": no such directory");
+        prints.setColor(.light_grey, .black);
+    }
 }
 
 // File read buffer — 32KB max for cat
@@ -208,7 +226,7 @@ var cat_buf: [32 * 1024]u8 = undefined;
 fn cmdCat(args: []const u8) void {
     if (args.len < 11) {
         prints.setColor(.light_red, .black);
-        prints.println("Usage: cat NAME    EXT  (11 chars, space-padded, no dot)");
+        prints.println("Usage: cat NAME   TXT  (11 chars, space-padded, no dot)");
         prints.setColor(.light_grey, .black);
         return;
     }
@@ -228,12 +246,85 @@ fn cmdCat(args: []const u8) void {
     prints.putChar(' ');
 }
 
+fn cmdTouch(args: []const u8) void {
+    if (args.len == 0) {
+        prints.println("Usage: touch <filename>");
+        return;
+    }
+    if (!vfs.isMounted()) {
+        prints.setColor(.light_red, .black);
+        prints.println("No filesystem mounted.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    if (fat_write.touch(args)) {
+        prints.print("Created: "); prints.println(args);
+    } else {
+        prints.setColor(.light_red, .black);
+        prints.println("touch: failed (disk full or bad name?)");
+        prints.setColor(.light_grey, .black);
+    }
+}
+
+fn cmdRm(args: []const u8) void {
+    if (args.len == 0) {
+        prints.println("Usage: rm <filename>");
+        return;
+    }
+    if (!user.hasPermission(user.Perm.USER)) {
+        prints.setColor(.light_red, .black);
+        prints.println("Permission denied.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    if (!vfs.isMounted()) {
+        prints.setColor(.light_red, .black);
+        prints.println("No filesystem mounted.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    if (fat_write.rm(args)) {
+        prints.print("Removed: "); prints.println(args);
+    } else {
+        prints.setColor(.light_red, .black);
+        prints.println("rm: file not found or is a directory");
+        prints.setColor(.light_grey, .black);
+    }
+}
+
+fn cmdMkdir(args: []const u8) void {
+    if (args.len == 0) {
+        prints.println("Usage: mkdir <dirname>");
+        return;
+    }
+    if (!user.hasPermission(user.Perm.USER)) {
+        prints.setColor(.light_red, .black);
+        prints.println("Permission denied.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    if (!vfs.isMounted()) {
+        prints.setColor(.light_red, .black);
+        prints.println("No filesystem mounted.");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+    if (fat_write.mkdir(args)) {
+        prints.print("Created directory: "); prints.println(args);
+    } else {
+        prints.setColor(.light_red, .black);
+        prints.println("mkdir: failed");
+        prints.setColor(.light_grey, .black);
+    }
+}
+
 fn cmdUnknown(cmd: []const u8) void {
     prints.setColor(.light_red, .black);
     prints.print("unknown command: ");
     prints.println(cmd);
     prints.setColor(.light_grey, .black);
     prints.println("type 'help' for a list of commands.");
+    speaker.errorBuzz();
 }
 
 // ========
@@ -252,10 +343,13 @@ fn dispatch(input: []const u8) void {
     else if (strEql(cmd, "echo"))  cmdEcho(args)
     else if (strEql(cmd, "mem"))   cmdMem()
     else if (strEql(cmd, "halt"))  cmdHalt()
-    else if (strEql(cmd, "ls"))    cmdLs()
+    else if (strEql(cmd, "ls"))    cmdLs(args)
     else if (strEql(cmd, "cat"))    cmdCat(args)
     else if (strEql(cmd, "whoami")) cmdWhoami()
     else if (strEql(cmd, "logout")) cmdLogout()
+    else if (strEql(cmd, "touch"))  cmdTouch(args)
+    else if (strEql(cmd, "rm"))     cmdRm(args)
+    else if (strEql(cmd, "mkdir"))  cmdMkdir(args)
     else                           cmdUnknown(cmd);
 }
 

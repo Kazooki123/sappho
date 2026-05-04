@@ -51,29 +51,24 @@ fn djb2(str: []const u8) u32 {
 // User table — static, no heap needed
 // ===================================
 pub const MAX_USERS = 8;
-var users: [MAX_USERS]User = init: {
-    var table: [MAX_USERS]User = undefined;
-    for (&table) |*u| {
+var users: [MAX_USERS]User = undefined;
+var user_count: usize = 0;
+var current_user: ?*User = null;
+
+// ==================================================================
+// Init — zero table at runtime then seed default users
+// Called once from main.zig — never rely on BSS in freestanding mode
+// ==================================================================
+pub fn init() void {
+    user_count   = 0;
+    current_user = null;
+    for (&users) |*u| {
         u.active    = false;
         u.perms     = Perm.NONE;
         u.pass_hash = 0;
         for (&u.username) |*c| c.* = 0;
     }
-    break :init table;
-};
 
-var user_count: usize = 0;
-
-// ==================================
-// Session — currently logged-in user
-// ==================================
-var current_user: ?*User = null;
-
-// ==================================
-// Init — seed the default user table
-// Called once from main.zig
-// ==================================
-pub fn init() void {
     addUser("root",  "root",  Perm.ROOT)  catch {};
     addUser("guest", "guest", Perm.GUEST) catch {};
 }

@@ -14,6 +14,9 @@ const user       = @import("user.zig");
 const ata        = @import("drivers/ata.zig");
 const vfs        = @import("fs/vfs.zig");
 const fat12      = @import("fs/fat12.zig");
+const arch       = @import("arch/detect.zig");
+const fat_write  = @import("fs/write.zig");
+const speaker    = @import("drivers/speakers.zig");
 
 pub const panic_fn = panic.zigPanic;
 
@@ -41,10 +44,11 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
         panic_fn();
     }
 
-    prints.println("Sappho OS - booting...");
-    prints.print("  Multiboot info at: ");
-    prints.printHex(mb_info);
-    prints.print("\n");
+    prints.setColor(.light_cyan, .black);
+    prints.print("Sappho OS -- booting [");
+    prints.print(arch.name);
+    prints.println("]");
+    prints.setColor(.light_grey, .black);
     dbg.checkpoint(0x03);   // "CP:03" — prints working
 
     prints.print("  [*] Installing IDT and remapping PIC... ");
@@ -62,23 +66,30 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.println("OK");
     dbg.checkpoint(0x06);   // "CP:06" — memory OK
     
-    prints.print("  [*] Detecting ATA Disk...               ");
+    prints.print("  [*] Detecting ATA disk...               ");
     if (ata.detect()) {
         prints.println("OK");
         dbg.checkpoint(0x07);
-        
-        prints.print("  [*] Mounting FAT12 volume...        ");
-        if (fat12.init()) {
-            vfs.setMounted(true);
-            prints.println("OK");
+
+        prints.print("  [*] Mounting filesystem...              ");
+        if (vfs.mount()) {
+            prints.print("OK (");
+            prints.print(switch (vfs.activeFs()) {
+                .fat32 => "FAT32",
+                .fat12 => "FAT12",
+                .none  => "none",
+            });
+            prints.println(")");
         } else {
             prints.setColor(.yellow, .black);
-            prints.println("FAILED (No FAT12 Volume)");
+            prints.println("failed (no FAT12/32 volume)");
             prints.setColor(.light_grey, .black);
         }
+
+        _ = fat_write.init();
     } else {
         prints.setColor(.yellow, .black);
-        prints.println("NOT FOUND (ls/cat unavailable)");
+        prints.println("not found (ls/cat unavailable)");
         prints.setColor(.light_grey, .black);
     }
     dbg.checkpoint(0x08);
@@ -95,6 +106,8 @@ export fn kernelMain(mb_magic: u32, mb_info: u32) callconv(.c) noreturn {
     prints.println("================================================================================");
     dbg.checkpoint(0x0A);   // "CP:07" — about to enter shell
 
+    speaker.bootChime();
+    
     user.loginPrompt();
     shell.run();
 }
