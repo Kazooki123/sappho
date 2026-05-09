@@ -10,8 +10,10 @@ const interrupts = @import("../core/interrupts.zig");
 
 const KB_DATA_PORT = 0x60;
 
+// ====================================================
 // Scancode → ASCII table (US QWERTY, set 1, unshifted)
 // Index = scancode, value = ASCII (0 = no mapping)
+// ====================================================
 const scancode_table = [128]u8{
     0,   27,  '1', '2', '3', '4', '5', '6', '7', '8',  // 0x00–0x09
     '9', '0', '-', '=', '\x08', '\t',                    // 0x0A–0x0F (BS, TAB)
@@ -49,7 +51,9 @@ const scancode_table_shifted = [128]u8{
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
+// ========================
 // Circular keyboard buffer
+// ========================
 const BUF_SIZE = 256;
 
 var buf:       [BUF_SIZE]u8 = undefined;
@@ -82,7 +86,24 @@ pub fn readChar() u8 {
     }
 }
 
+
+const SC_UP    : u8 = 0x48;
+const SC_DOWN  : u8 = 0x50;
+const SC_LEFT  : u8 = 0x4B;
+const SC_RIGHT : u8 = 0x4D;
+const SC_DEL   : u8 = 0x53;
+
+// Pseudo-codes injected into the buffer for special keys
+// Must match verse.zig KEY_* constants
+const PSEUDO_UP    : u8 = 0x80;
+const PSEUDO_DOWN  : u8 = 0x81;
+const PSEUDO_LEFT  : u8 = 0x82;
+const PSEUDO_RIGHT : u8 = 0x83;
+const PSEUDO_DEL   : u8 = 0x84;
+
+// =============================================================
 // IRQ1 handler — called by irq_common_handler in interrupts.zig
+// =============================================================
 pub fn handler() void {
     const scancode = io.inb(KB_DATA_PORT);
     const released = (scancode & 0x80) != 0;
@@ -103,6 +124,15 @@ pub fn handler() void {
     // Ignore key releases for everything else
     if (released) return;
 
+    switch (code) {
+        SC_UP    => { bufPush(PSEUDO_UP);    return; },
+        SC_DOWN  => { bufPush(PSEUDO_DOWN);  return; },
+        SC_LEFT  => { bufPush(PSEUDO_LEFT);  return; },
+        SC_RIGHT => { bufPush(PSEUDO_RIGHT); return; },
+        SC_DEL   => { bufPush(PSEUDO_DEL);   return; },
+        else     => {},
+    }
+
     // Translate scancode → ASCII
     if (code >= 128) return;
 
@@ -112,9 +142,9 @@ pub fn handler() void {
     if (ascii != 0) bufPush(ascii);
 }
 
-// =============================================================================
+// =============================
 // Install — register with IRQ 1
-// =============================================================================
+// =============================
 pub fn install() void {
     interrupts.registerIrq(1, handler);
 }

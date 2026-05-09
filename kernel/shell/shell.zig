@@ -15,6 +15,7 @@ const dbg     = @import("../core/debug.zig");
 const vfs     = @import("../fs/vfs.zig");
 const rootfs  = @import("../fs/rootfs.zig");
 const fat_write = @import("../fs/write.zig");
+const verse     = @import("verse.zig");
 const user    = @import("../user.zig");
 const kb      = @import("../drivers/keyboards.zig");
 const memory  = @import("../mem/memory.zig");
@@ -122,6 +123,7 @@ fn cmdHelp() void {
     prints.println("  touch   create an empty file");
     prints.println("  rm      remove a file (requires user perms)");
     prints.println("  mkdir   create a directory (requires user perms)");
+    prints.println("  verse   open text editor  (verse filename.txt)");
     prints.println("  cat     print file contents  (cat HELLO   TXT)");
     prints.println("  whoami  show current user");
     prints.println("  logout  log out and return to login prompt");
@@ -318,6 +320,27 @@ fn cmdMkdir(args: []const u8) void {
     }
 }
 
+fn cmdVerse(args: []const u8) void {
+    if (args.len == 0) {
+        prints.setColor(.light_red, .black);
+        prints.println("Usage: verse <filename>");
+        prints.setColor(.light_grey, .black);
+        return;
+    }
+
+    var file_buf: [32 * 1024]u8 = undefined;
+    var existing: ?[]const u8 = null;
+    if (vfs.isMounted()) {
+        const handle = vfs.open(args);
+        if (handle) |h| {
+            const bytes = vfs.read(h, &file_buf, file_buf.len);
+            vfs.close(h);
+            if (bytes > 0) existing = file_buf[0..bytes];
+        }
+    }
+    verse.open(args, existing);
+}
+
 fn cmdUnknown(cmd: []const u8) void {
     prints.setColor(.light_red, .black);
     prints.print("unknown command: ");
@@ -350,6 +373,7 @@ fn dispatch(input: []const u8) void {
     else if (strEql(cmd, "touch"))  cmdTouch(args)
     else if (strEql(cmd, "rm"))     cmdRm(args)
     else if (strEql(cmd, "mkdir"))  cmdMkdir(args)
+    else if (strEql(cmd, "verse"))  cmdVerse(args)
     else                           cmdUnknown(cmd);
 }
 

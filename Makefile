@@ -36,11 +36,13 @@ isr.o: kernel/arch/x86/isr.asm
 	$(ASM) -f elf32 $< -o $@
 
 main.o: kernel/main.zig
-	$(ZIG) build-obj $< \
+	$(ZIG) build-obj \
+		-Mroot=kernel/main.zig \
+		-Mlibc=libc/libc.zig \
 		-target x86-freestanding-none \
-		-mcpu i386 \
+		-mcpu=i386 \
 		-O ReleaseSmall \
-		--name main
+		-femit-bin=main.o
 
 $(KERNEL): $(OBJS)
 	$(LD) -m elf_i386 -T linker.ld -o $@ $(OBJS)

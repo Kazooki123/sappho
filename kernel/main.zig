@@ -17,6 +17,7 @@ const fat12      = @import("fs/fat12.zig");
 const arch       = @import("arch/detect.zig");
 const fat_write  = @import("fs/write.zig");
 const speaker    = @import("drivers/speakers.zig");
+const libc                   = @import("libc");
 
 pub const panic_fn = panic.zigPanic;
 

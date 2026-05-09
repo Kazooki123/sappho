@@ -23,7 +23,7 @@ pub const Registers = extern struct {
     eax:        u32,
     // Pushed by stub macros
     int_no:     u32,
-    err_code:    u32,
+    err_code:   u32,
     // Pushed by CPU on ring-0 interrupt entry (no ss/useresp — same ring)
     eip:        u32,
     cs:         u32,
@@ -51,7 +51,7 @@ const IdtPtr = packed struct {
 var idt:     [256]IdtEntry = undefined;
 var idt_ptr: IdtPtr        = undefined;
 
-// Imported from idt.asm
+
 extern fn idt_flush(ptr: u32) void;
 
 // Stub tables exported from isr.asm.
